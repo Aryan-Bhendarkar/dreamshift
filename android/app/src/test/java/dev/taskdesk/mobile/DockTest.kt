@@ -213,6 +213,17 @@ class DockTest {
         assertEquals("Check [draft\nSee the PR", Cards.noMarks("Check [draft\nSee [the PR](u)"))
     }
 
+    /** Every case of web/marks.cases.json, the same cases web/headline.test.ts and the iPhone's DockTests run. */
+    @Test fun noMarksSharedStarCases() {
+        val file = kotlinx.serialization.json.Json.parseToJsonElement(javaClass.classLoader!!.getResource("marks.cases.json")!!.readText()).jsonObject
+        val cases = file["noMarks"]!!.jsonArray
+        org.junit.Assert.assertTrue(cases.size >= 10)
+        for (c in cases) {
+            val (text, shown) = c.jsonArray.map { (it as kotlinx.serialization.json.JsonPrimitive).content }
+            assertEquals(text, shown, Cards.noMarks(text))
+        }
+    }
+
     @Test fun firstSentence() {
         assertEquals("Removed the old demo tasks.", Cards.firstSentence("**Removed the old demo tasks.** Then more."))
         assertEquals("No dot here", Cards.firstSentence("No dot here\nsecond line"))

@@ -374,26 +374,87 @@ object Cards {
 
     private val CODE = Regex("`[^`\n]*`")
 
-    /** Without `*`, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`).
-     *  Inline code keeps every sign it holds, only its backticks go: `__init__.py` stays
-     *  "__init__.py". */
+    /** Without backticks, `*`/`_` emphasis and `*` list marks, and a link as its text (web/headline.ts `noMarks`).
+     *  A `*` without a partner stays (`*.tmp`). Inline code keeps every sign it holds, only its backticks go:
+     *  `__init__.py` stays "__init__.py". */
     private fun unmark(raw: String): String {
         // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
         val text = raw.replace(LINK_OR_CODE, "$1$2")
         val out = StringBuilder()
         var at = 0
         for (m in CODE.findAll(text)) {
-            out.append(text.substring(at, m.range.first).replace(EMPHASIS, "$1$3").replace(MARKS, ""))
-            out.append(m.value, 1, m.value.length - 1)
+            out.append(text.substring(at, m.range.first).replace(EMPHASIS, "$1$3"))
+            out.append(m.value)
             at = m.range.last + 1
         }
-        out.append(text.substring(at).replace(EMPHASIS, "$1$3").replace(MARKS, ""))
+        out.append(text.substring(at).replace(EMPHASIS, "$1$3"))
+        return dropStarPairs(out.toString().replace(STAR_ITEM, "$1")).replace("`", "")
+    }
+
+    private val PUNCT = setOf(
+        Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION, Character.START_PUNCTUATION, Character.END_PUNCTUATION,
+        Character.INITIAL_QUOTE_PUNCTUATION, Character.FINAL_QUOTE_PUNCTUATION, Character.OTHER_PUNCTUATION,
+        Character.MATH_SYMBOL, Character.CURRENCY_SYMBOL, Character.MODIFIER_SYMBOL, Character.OTHER_SYMBOL,
+    ).map { it.toInt() }.toSet()
+
+    private class Opener(val at: Int, var left: Int, val size: Int, val closes: Boolean)
+
+    /** A run of `*` is an emphasis mark only as half of a pair, as in Markdown: it opens before a word and closes after
+     *  one, so `*.tmp`, `src/**/*.ts` or `5 * 3` keep theirs. A code span is stepped over (web/headline.ts). */
+    private fun dropStarPairs(line: String): String {
+        val c = line.codePoints().toArray()
+        fun isSpace(p: Int) = Character.isWhitespace(p) || Character.isSpaceChar(p)
+        fun isPunct(p: Int) = Character.getType(p) in PUNCT
+        val gone = HashSet<Int>()
+        val open = ArrayList<Opener>()
+        var i = 0
+        while (i < c.size) {
+            if (c[i] == '`'.code) {
+                var end = i + 1
+                while (end < c.size && c[end] != '`'.code) end++
+                if (end < c.size) i = end
+                i++
+                continue
+            }
+            if (c[i] == '\\'.code) { i += 2; continue }
+            if (c[i] != '*'.code) { i++; continue }
+            var end = i
+            while (end < c.size && c[end] == '*'.code) end++
+            val before = if (i > 0) c[i - 1] else ' '.code
+            val after = if (end < c.size) c[end] else ' '.code
+            val opens = !isSpace(after) && (!isPunct(after) || isSpace(before) || isPunct(before))
+            val closes = !isSpace(before) && (!isPunct(before) || isSpace(after) || isPunct(after))
+            val size = end - i
+            var at = i
+            var left = size
+            var j = open.size - 1
+            while (closes && left > 0 && j >= 0) {
+                val o = open[j]
+                // CommonMark's rule of three: `a**b*` is no pair.
+                if ((o.closes || opens) && (o.size + size) % 3 == 0 && !(o.size % 3 == 0 && size % 3 == 0)) { j--; continue }
+                while (left > 0 && o.left > 0) {
+                    val n = if (o.left >= 2 && left >= 2) 2 else 1
+                    repeat(n) {
+                        gone.add(o.at + --o.left)
+                        gone.add(at++)
+                    }
+                    left -= n
+                }
+                val keep = if (o.left > 0) j + 1 else j
+                while (open.size > keep) open.removeAt(open.size - 1)
+                j--
+            }
+            if (opens && left > 0) open.add(Opener(at, left, size, closes))
+            i = end
+        }
+        val out = StringBuilder()
+        for (k in c.indices) if (k !in gone) out.appendCodePoint(c[k])
         return out.toString()
     }
 
     private val LINK_OR_CODE = Regex("""(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)""")
     private val EMPHASIS = Regex("""(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])""")
-    private val MARKS = Regex("[*`]")
+    private val STAR_ITEM = Regex("""^(\s*)\*[ \t]+""")
     private val LIST_MARK = Regex("""^\s*(?:>\s*|(?:#{1,6}|[-*+])(?:\s+|$)|-{3,}\s*$)*(?:\d{1,9}[.)]\s+)?""")
     private val LINE_MARK = Regex("""^\s*(?:>\s*|#{1,6}(?:\s+|$))*""")
 

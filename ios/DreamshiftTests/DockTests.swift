@@ -45,6 +45,15 @@ final class DockTests: XCTestCase {
         XCTAssertEqual("Check [draft\nSee [the PR](u)".noMarks, "Check [draft\nSee the PR")
     }
 
+    /// Every case of web/marks.cases.json, the same cases web/headline.test.ts and Android's DockTest run.
+    func testNoMarksSharedStarCases() throws {
+        let url = try XCTUnwrap(Bundle(for: DockTests.self).url(forResource: "marks.cases", withExtension: "json"))
+        let file = try JSONDecoder().decode([String: [[String]]].self, from: Data(contentsOf: url))
+        let cases = try XCTUnwrap(file["noMarks"])
+        XCTAssertGreaterThanOrEqual(cases.count, 10)
+        for c in cases { XCTAssertEqual(c[0].noMarks, c[1], c[0]) }
+    }
+
     func testSupersededBugOffersCloseOnDirectReplyOrDoneButStayBehindPlainQuestionAnswer() throws {
         let bug = try event(#"{"id":"b1","at":1,"kind":"ask","question":"Report this error?","options":[{"label":"Not now","reply":"bug-no"}],"proposal":{"kind":"bug","report":"br_1"}}"#)
         let fix = try event(#"{"id":"u1","at":2,"kind":"user","text":"Fix that error directly","by":"person","mode":"continue"}"#)

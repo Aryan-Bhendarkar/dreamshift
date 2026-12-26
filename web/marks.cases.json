@@ -1,0 +1,17 @@
+{
+  "noMarks": [
+    ["Delete *.tmp and *.bak files?", "Delete *.tmp and *.bak files?"],
+    ["Keep src/**/*.ts in the build?", "Keep src/**/*.ts in the build?"],
+    ["Allow CORS origin * now?", "Allow CORS origin * now?"],
+    ["Is 5 * 3 = 15?", "Is 5 * 3 = 15?"],
+    ["Run SELECT * FROM users at 0 9 * * 1-5", "Run SELECT * FROM users at 0 9 * * 1-5"],
+    ["Grant s3:* on react 19.* now", "Grant s3:* on react 19.* now"],
+    ["Remove node_modules/* first", "Remove node_modules/* first"],
+    ["**Note:** *done*.", "Note: done."],
+    ["***Very*** **a *b* c**", "Very a b c"],
+    ["**Fixed `x`** and *`y`*", "Fixed x and y"],
+    ["**Ship** `**kwargs` and *args", "Ship **kwargs and *args"],
+    ["**完了**しました", "完了しました"],
+    ["* first *now*\n* second *.ts", "first now\nsecond *.ts"]
+  ]
+}

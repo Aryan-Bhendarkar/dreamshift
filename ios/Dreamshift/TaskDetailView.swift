@@ -4520,13 +4520,12 @@ private struct LinearIssuesSheet: View {
 extension String {
     private static let codeSpanRe = try! NSRegularExpression(pattern: #"`[^`\n]*`"#)
 
-    /// Without `*`, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`): an underscore
-    /// inside a name (`parse_date`) stays, and inline code keeps every sign it holds, only its backticks go
-    /// (`__init__.py`, `**kwargs`).
+    /// Without backticks, `*`/`_` emphasis and `*` list marks, and a link as its text (web/headline.ts `noMarks`): an
+    /// underscore inside a name (`parse_date`) and a `*` without a partner (`*.tmp`) stay, and inline code keeps every
+    /// sign it holds, only its backticks go (`__init__.py`, `**kwargs`).
     var noMarks: String {
         func strip(_ s: String) -> String {
             s.replacingOccurrences(of: #"(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])"#, with: "$1$3", options: .regularExpression)
-                .replacingOccurrences(of: #"[*`]"#, with: "", options: .regularExpression)
         }
         // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
         let text = replacingOccurrences(of: #"(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)"#, with: "$1$2", options: .regularExpression)
@@ -4535,11 +4534,72 @@ extension String {
         var at = 0
         for m in Self.codeSpanRe.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             out += strip(ns.substring(with: NSRange(location: at, length: m.range.location - at)))
-            out += ns.substring(with: NSRange(location: m.range.location + 1, length: m.range.length - 2))
+            out += ns.substring(with: m.range)
             at = m.range.location + m.range.length
         }
         out += strip(ns.substring(from: at))
-        return out
+        return out.components(separatedBy: "\n").map { line in
+            let item = line.replacingOccurrences(of: #"^(\s*)\*[ \t]+"#, with: "$1", options: .regularExpression)
+            return Self.dropStarPairs(item).replacingOccurrences(of: "`", with: "")
+        }.joined(separator: "\n")
+    }
+
+    /// A run of `*` is an emphasis mark only as half of a pair, as in Markdown: it opens before a word and closes after
+    /// one, so `*.tmp`, `src/**/*.ts` or `5 * 3` keep theirs. A code span is stepped over (web/headline.ts `dropStarPairs`).
+    private static func dropStarPairs(_ line: String) -> String {
+        let c = Array(line.unicodeScalars)
+        func isSpace(_ s: Unicode.Scalar) -> Bool { s.properties.isWhitespace }
+        func isPunct(_ s: Unicode.Scalar) -> Bool {
+            switch s.properties.generalCategory {
+            case .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation, .initialPunctuation,
+                 .finalPunctuation, .otherPunctuation, .mathSymbol, .currencySymbol, .modifierSymbol, .otherSymbol: return true
+            default: return false
+            }
+        }
+        var gone = Set<Int>()
+        var open: [(at: Int, left: Int, size: Int, closes: Bool)] = []
+        var i = 0
+        while i < c.count {
+            if c[i] == "`" {
+                if let end = c[(i + 1)...].firstIndex(of: "`") { i = end }
+                i += 1
+                continue
+            }
+            if c[i] == "\\" { i += 2; continue }
+            if c[i] != "*" { i += 1; continue }
+            var end = i
+            while end < c.count && c[end] == "*" { end += 1 }
+            let before: Unicode.Scalar = i > 0 ? c[i - 1] : " "
+            let after: Unicode.Scalar = end < c.count ? c[end] : " "
+            let opens = !isSpace(after) && (!isPunct(after) || isSpace(before) || isPunct(before))
+            let closes = !isSpace(before) && (!isPunct(before) || isSpace(after) || isPunct(after))
+            let size = end - i
+            var at = i, left = size
+            var j = open.count - 1
+            while closes && left > 0 && j >= 0 {
+                var o = open[j]
+                // CommonMark's rule of three: `a**b*` is no pair.
+                if (o.closes || opens) && (o.size + size) % 3 == 0 && !(o.size % 3 == 0 && size % 3 == 0) { j -= 1; continue }
+                while left > 0 && o.left > 0 {
+                    let n = o.left >= 2 && left >= 2 ? 2 : 1
+                    for _ in 0..<n {
+                        o.left -= 1
+                        gone.insert(o.at + o.left)
+                        gone.insert(at)
+                        at += 1
+                    }
+                    left -= n
+                }
+                open[j] = o
+                open.removeSubrange((o.left > 0 ? j + 1 : j)...)
+                j -= 1
+            }
+            if opens && left > 0 { open.append((at: at, left: left, size: size, closes: closes)) }
+            i = end
+        }
+        var out = String.UnicodeScalarView()
+        for (k, s) in c.enumerated() where !gone.contains(k) { out.append(s) }
+        return String(out)
     }
 }
 

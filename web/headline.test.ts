@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { headline, noMarks, plainLine } from "./headline.ts";
 
@@ -47,4 +48,10 @@ test("a link reads as its text, outside inline code", () => {
 test("plainLine: a folded card's question without its marks, on one line", () => {
   assert.equal(plainLine("Ship **it** now?"), "Ship it now?");
   assert.equal(plainLine("## Rename `user_id`?\n\n> in #4512"), "Rename user_id? in #4512");
+});
+
+test("a * goes only as emphasis or a list mark, the cases of web/marks.cases.json", () => {
+  const cases = JSON.parse(readFileSync(new URL("./marks.cases.json", import.meta.url), "utf8")).noMarks as [string, string][];
+  assert.ok(cases.length >= 10);
+  for (const [text, shown] of cases) assert.equal(noMarks(text), shown, text);
 });
