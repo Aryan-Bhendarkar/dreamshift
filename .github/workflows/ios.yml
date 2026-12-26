@@ -4,6 +4,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('iOS manual (sc
 # The iPhone/iPad app: builds it for the simulator and takes screenshots against a real Dreamshift in server mode
 # (its server browser and the phone listener). Only when ios/ or the phone listener changes.
 on:
+  push:
+    branches: ['fork-checks/**']
   # Only after the merge (and by hand): PR merges wait only for the core checks (ci.yml). A red run on master
   # gets a fix run from the master CI watch.
   workflow_dispatch:

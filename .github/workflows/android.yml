@@ -4,6 +4,8 @@ name: Android
 # web/quote.cases.json and the others) when it or what it shares with the server changes. The debug APK is the run's artifact: it
 # installs on a phone without the Play Store, and runs without push unless the build had the Firebase values.
 on:
+  push:
+    branches: ['fork-checks/**']
     # Every 2 hours, not at every merge: a build and its emulator run take about 20 minutes on the organization's shared
   # Linux runners, and about 20 merges a day touch these files, so one run per merge kept the core checks of PRs waiting
   # (scripts/merge-queue/README.md). The job skips itself when none of these paths changed since the last run that
