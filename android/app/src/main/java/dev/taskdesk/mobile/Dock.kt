@@ -307,8 +307,11 @@ object Cards {
 
     /** Text without Markdown marks, line by line: `_` only as emphasis, `#`/`>` only where they start a heading or a
      *  quote, so `parse_date`, "#4512" and "a > b" keep theirs (web/headline.ts `noMarks`, as `foldLineText`). */
-    fun noMarks(text: String): String =
-        unmark(text.lineSequence().joinToString("\n") { it.replace(LINE_MARK, "") })
+    fun noMarks(text: String): String {
+        // The marks stay on while `unmark` runs, so it sees where each block starts (web/headline.ts `unmarkedLines`).
+        val raw = text.lines()
+        return unmark(raw.joinToString("\n")).split("\n").mapIndexed { i, line -> line.drop(LINE_MARK.find(raw[i])?.value?.length ?: 0) }.joinToString("\n")
+    }
 
     /** What the folded line of the open card says (web/dock.ts `foldLineText`). */
     fun foldLineText(card: ChatEvent): String {
@@ -379,7 +382,7 @@ object Cards {
      *  `__init__.py` stays "__init__.py". */
     private fun unmark(raw: String): String {
         // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
-        val text = raw.replace(LINK_OR_CODE, "$1$2")
+        val text = raw.replace("\r\n", "\n").replace('\r', '\n').replace(LINK_OR_CODE, "$1$2")
         val out = StringBuilder()
         var at = 0
         for (m in CODE.findAll(text)) {
@@ -391,12 +394,14 @@ object Cards {
         return dropStars(out.toString()).replace("`", "")
     }
 
-    /** A `*` pair may wrap onto the next line, never into another paragraph or list item, so pairs are looked for block
-     *  by block. A `* * *` divider is no text, and a fenced code block keeps its stars (web/headline.ts `dropStars`). */
+    /** Which `*` goes, by the rules of web/headline.ts: a list mark at a line's start and a divider line go; a pair may
+     *  wrap onto the next line but never leaves its block (paragraph, list item, heading, quote); fenced code keeps
+     *  its stars. It keeps the number of lines. */
     private fun dropStars(text: String): String {
         val blocks = ArrayList<Pair<StringBuilder, Boolean>>()
         var fenced = false
         var open = false
+        var quoted = false
         for (raw in text.split("\n")) {
             val fence = FENCE.containsMatchIn(raw)
             if (fence || fenced) {
@@ -407,9 +412,13 @@ object Cards {
             }
             val line = if (RULE.matches(raw)) "" else raw
             val rest = line.replace(STAR_ITEM, "$1")
-            if (open && line.isNotBlank() && !ITEM.containsMatchIn(line)) blocks.last().first.append('\n').append(rest)
+            val blank = line.replace(QUOTES, "").isBlank()
+            val heading = HEADING.containsMatchIn(line)
+            val starts = heading || ITEM.containsMatchIn(line) || (QUOTE.containsMatchIn(line) && !quoted)
+            if (open && !blank && !starts) blocks.last().first.append('\n').append(rest)
             else blocks.add(StringBuilder(rest) to false)
-            open = line.isNotBlank()
+            open = !blank && !heading
+            quoted = QUOTE.containsMatchIn(line)
         }
         return blocks.joinToString("\n") { (b, code) -> if (code) b.toString() else dropStarPairs(b.toString()) }
     }
@@ -423,7 +432,7 @@ object Cards {
     private class Opener(val at: Int, var left: Int, val size: Int, val closes: Boolean)
 
     /** A run of `*` is an emphasis mark only as half of a pair, as in Markdown: it opens before a word and closes after
-     *  one, so `*.tmp`, `src/**/*.ts` or `5 * 3` keep theirs. A code span is stepped over (web/headline.ts). */
+     *  one, so `*.tmp`, `src/**/*.ts` or `5 * 3` keep theirs. A code span, a bare link and `\*` are stepped over. */
     private fun dropStarPairs(line: String): String {
         val c = line.codePoints().toArray()
         fun isSpace(p: Int) = Character.isWhitespace(p) || Character.isSpaceChar(p)
@@ -444,6 +453,13 @@ object Cards {
                 i += 2
                 continue
             }
+            if ((c[i] == 'h'.code || c[i] == 'w'.code) && URL_START.containsMatchIn(String(c, i, minOf(8, c.size - i)))) {
+                var end = i
+                while (end < c.size && !isSpace(c[end]) && c[end] != '<'.code && c[end] != '`'.code) end++
+                while (c[end - 1] < 128 && c[end - 1].toChar() in URL_TRAIL) end--
+                i = end
+                continue
+            }
             if (c[i] != '*'.code) { i++; continue }
             var end = i
             while (end < c.size && c[end] == '*'.code) end++
@@ -451,6 +467,12 @@ object Cards {
             val after = if (end < c.size) c[end] else ' '.code
             val opens = !isSpace(after) && (!isPunct(after) || isSpace(before) || isPunct(before))
             val closes = !isSpace(before) && (!isPunct(before) || isSpace(after) || isPunct(after))
+            // A path glob (`src/**/x`, `**/dist`, `a/*.md`) is no mark (web/headline.ts, rule 5).
+            if ((after == '/'.code && (before == '/'.code || isSpace(before))) ||
+                (before == '/'.code && after == '.'.code && end + 1 < c.size && Character.isLetterOrDigit(c[end + 1]))) {
+                i = end
+                continue
+            }
             val size = end - i
             var at = i
             var left = size
@@ -481,10 +503,15 @@ object Cards {
 
     private val LINK_OR_CODE = Regex("""(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)""")
     private val EMPHASIS = Regex("""(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])""")
-    private val STAR_ITEM = Regex("""^([ \t]*)\*[ \t]+""")
+    private val STAR_ITEM = Regex("""^((?:[ \t]*>)*[ \t]*)\*[ \t]+""")
     private val FENCE = Regex("""^\s*(?:```|~~~)""")
-    private val RULE = Regex("""^\s*(?:\*[ \t]*){3,}$""")
+    private val RULE = Regex("""^(?:[ \t]*>)*\s*(?:\*[ \t]*){3,}$""")
     private val ITEM = Regex("""^\s*(?:[-*+]|\d{1,9}[.)])\s""")
+    private val HEADING = Regex("""^\s*(?:>\s*)*#{1,6}(?:\s|$)""")
+    private val QUOTE = Regex("""^\s*>""")
+    private val QUOTES = Regex("""^(?:\s*>)*""")
+    private val URL_START = Regex("""^(?:https?://|www\.)""")
+    private const val URL_TRAIL = "?!.,:;*_~'\")"
     private val LIST_MARK = Regex("""^\s*(?:>\s*|(?:#{1,6}|[-*+])(?:\s+|$)|-{3,}\s*$)*(?:\d{1,9}[.)]\s+)?""")
     private val LINE_MARK = Regex("""^\s*(?:>\s*|#{1,6}(?:\s+|$))*""")
 

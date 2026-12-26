@@ -357,5 +357,5 @@ test('a bug-report offer card closes when superseded by a direct reply or a done
 test("the folded line: a * pair may wrap onto the next line, a divider is no line", () => {
   const done = (summary: string) => foldLineText({ kind: "done", summary } as Parameters<typeof foldLineText>[0]);
   assert.equal(done("***\nShipped the fix."), "Done · Shipped the fix.");
-  assert.equal(done("## **Delete all the\nbuild files**"), "Done · Delete all the");
+  assert.equal(done("**Delete all the\nbuild files**"), "Done · Delete all the");
 });

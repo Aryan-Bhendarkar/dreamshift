@@ -4528,7 +4528,8 @@ extension String {
             s.replacingOccurrences(of: #"(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])"#, with: "$1$3", options: .regularExpression)
         }
         // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
-        let text = replacingOccurrences(of: #"(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)"#, with: "$1$2", options: .regularExpression)
+        let lf = replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let text = lf.replacingOccurrences(of: #"(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)"#, with: "$1$2", options: .regularExpression)
         let ns = text as NSString
         var out = ""
         var at = 0
@@ -4541,20 +4542,24 @@ extension String {
         return Self.dropStars(out).replacingOccurrences(of: "`", with: "")
     }
 
-    /// The lines of a Markdown text without their marks, heading and quote marks at a line's start included. The text goes
-    /// through `noMarks` whole, so a pair that wraps onto the next line goes too (web/headline.ts `unmarkedLines`).
+    /// The lines of a Markdown text for a preview: without their marks, heading and quote marks at a line's start
+    /// included. The text goes through `noMarks` whole, with those marks still on, so it sees where each block starts
+    /// (web/headline.ts `unmarkedLines`).
     var unmarkedLines: [String] {
-        components(separatedBy: "\n")
-            .map { $0.replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression) }
-            .joined(separator: "\n").noMarks.components(separatedBy: "\n")
+        let raw = replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+        return noMarks.components(separatedBy: "\n").enumerated().map { i, line in
+            guard let mark = raw[i].range(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, options: .regularExpression) else { return line }
+            return String(String.UnicodeScalarView(line.unicodeScalars.dropFirst(raw[i][mark].unicodeScalars.count)))
+        }
     }
 
-    /// A `*` pair may wrap onto the next line, never into another paragraph or list item, so pairs are looked for block by
-    /// block. A `* * *` divider is no text, and a fenced code block keeps its stars (web/headline.ts `dropStars`).
+    /// Which `*` goes, by the rules of web/headline.ts: a list mark at a line's start and a divider line go; a pair may
+    /// wrap onto the next line but never leaves its block (paragraph, list item, heading, quote); fenced code keeps its
+    /// stars. It keeps the number of lines.
     private static func dropStars(_ text: String) -> String {
         func matches(_ s: String, _ pattern: String) -> Bool { s.range(of: pattern, options: .regularExpression) != nil }
         var blocks: [(text: String, code: Bool)] = []
-        var fenced = false, open = false
+        var fenced = false, open = false, quoted = false
         for raw in text.components(separatedBy: "\n") {
             let fence = matches(raw, #"^\s*(?:```|~~~)"#)
             if fence || fenced {
@@ -4563,18 +4568,23 @@ extension String {
                 open = false
                 continue
             }
-            let line = matches(raw, #"^\s*(?:\*[ \t]*){3,}$"#) ? "" : raw
-            let rest = line.replacingOccurrences(of: #"^([ \t]*)\*[ \t]+"#, with: "$1", options: .regularExpression)
-            let blank = line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if open && !blank && !matches(line, #"^\s*(?:[-*+]|\d{1,9}[.)])\s"#) { blocks[blocks.count - 1].text += "\n" + rest }
+            let line = matches(raw, #"^(?:[ \t]*>)*\s*(?:\*[ \t]*){3,}$"#) ? "" : raw
+            let rest = line.replacingOccurrences(of: #"^((?:[ \t]*>)*[ \t]*)\*[ \t]+"#, with: "$1", options: .regularExpression)
+            let blank = line.replacingOccurrences(of: #"^(?:\s*>)*"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let heading = matches(line, #"^\s*(?:>\s*)*#{1,6}(?:\s|$)"#)
+            let quote = matches(line, #"^\s*>"#)
+            let starts = heading || matches(line, #"^\s*(?:[-*+]|\d{1,9}[.)])\s"#) || (quote && !quoted)
+            if open && !blank && !starts { blocks[blocks.count - 1].text += "\n" + rest }
             else { blocks.append((rest, false)) }
-            open = !blank
+            open = !blank && !heading
+            quoted = quote
         }
         return blocks.map { $0.code ? $0.text : dropStarPairs($0.text) }.joined(separator: "\n")
     }
 
     /// A run of `*` is an emphasis mark only as half of a pair, as in Markdown: it opens before a word and closes after
-    /// one, so `*.tmp`, `src/**/*.ts` or `5 * 3` keep theirs. A code span is stepped over (web/headline.ts `dropStarPairs`).
+    /// one, so `*.tmp`, `src/**/*.ts` or `5 * 3` keep theirs. A code span, a bare link and `\*` are stepped over
+    /// (web/headline.ts `dropStarPairs`).
     private static func dropStarPairs(_ line: String) -> String {
         let c = Array(line.unicodeScalars)
         func isSpace(_ s: Unicode.Scalar) -> Bool { s.properties.isWhitespace }
@@ -4601,6 +4611,13 @@ extension String {
                 i += 2
                 continue
             }
+            if (c[i] == "h" || c[i] == "w") && String(String.UnicodeScalarView(c[i..<Swift.min(i + 8, c.count)])).range(of: #"^(?:https?://|www\.)"#, options: .regularExpression) != nil {
+                var end = i
+                while end < c.count && !isSpace(c[end]) && c[end] != "<" && c[end] != "`" { end += 1 }
+                while "?!.,:;*_~'\")".unicodeScalars.contains(c[end - 1]) { end -= 1 }
+                i = end
+                continue
+            }
             if c[i] != "*" { i += 1; continue }
             var end = i
             while end < c.count && c[end] == "*" { end += 1 }
@@ -4608,6 +4625,12 @@ extension String {
             let after: Unicode.Scalar = end < c.count ? c[end] : " "
             let opens = !isSpace(after) && (!isPunct(after) || isSpace(before) || isPunct(before))
             let closes = !isSpace(before) && (!isPunct(before) || isSpace(after) || isPunct(after))
+            // A path glob (`src/**/x`, `**/dist`, `a/*.md`) is no mark (web/headline.ts, rule 5).
+            let name = end + 1 < c.count && (c[end + 1].properties.isAlphabetic || c[end + 1].properties.numericType != nil)
+            if (after == "/" && (before == "/" || isSpace(before))) || (before == "/" && after == "." && name) {
+                i = end
+                continue
+            }
             let size = end - i
             var at = i, left = size
             var j = open.count - 1

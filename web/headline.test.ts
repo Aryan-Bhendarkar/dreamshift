@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { headline, noMarks, plainLine } from "./headline.ts";
+import { headline, noMarks, plainLine, unmarkedLines } from "./headline.ts";
 
 test("a name with underscores keeps them", () => {
   assert.equal(headline("Fixed the `parse_date` helper in date_utils.ts. 3 tests fixed."), "Fixed the parse_date helper in date_utils.ts.");
@@ -54,4 +54,10 @@ test("a * goes only as emphasis or a list mark, the cases of web/marks.cases.jso
   const cases = JSON.parse(readFileSync(new URL("./marks.cases.json", import.meta.url), "utf8")).noMarks as [string, string][];
   assert.ok(cases.length >= 10);
   for (const [text, shown] of cases) assert.equal(noMarks(text), shown, text);
+});
+
+test("a preview's lines lose their heading and quote marks, and pairs stay within their block", () => {
+  const cases = JSON.parse(readFileSync(new URL("./marks.cases.json", import.meta.url), "utf8")).lines as [string, string][];
+  assert.ok(cases.length >= 5);
+  for (const [text, shown] of cases) assert.equal(unmarkedLines(text).join("\n"), shown, text);
 });

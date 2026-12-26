@@ -215,15 +215,15 @@ class DockTest {
 
     @Test fun foldLineKeepsAPairThatWraps() {
         assertEquals("Done · Shipped the fix.", Cards.foldLineText(ChatEvent("d", kind = "done", summary = "***\nShipped the fix.")))
-        assertEquals("Done · Delete all the", Cards.foldLineText(ChatEvent("d", kind = "done", summary = "## **Delete all the\nbuild files**")))
+        assertEquals("Done · Delete all the", Cards.foldLineText(ChatEvent("d", kind = "done", summary = "**Delete all the\nbuild files**")))
     }
 
     /** Every case of web/marks.cases.json, the same cases web/headline.test.ts and the iPhone's DockTests run. */
     @Test fun noMarksSharedStarCases() {
         val file = kotlinx.serialization.json.Json.parseToJsonElement(javaClass.classLoader!!.getResource("marks.cases.json")!!.readText()).jsonObject
-        val cases = file["noMarks"]!!.jsonArray
-        org.junit.Assert.assertTrue(cases.size >= 10)
-        for (c in cases) {
+        org.junit.Assert.assertTrue(file["noMarks"]!!.jsonArray.size >= 10)
+        // Android's noMarks takes the heading and quote marks too, so it runs the preview lines as well.
+        for (c in file["noMarks"]!!.jsonArray + file["lines"]!!.jsonArray) {
             val (text, shown) = c.jsonArray.map { (it as kotlinx.serialization.json.JsonPrimitive).content }
             assertEquals(text, shown, Cards.noMarks(text))
         }

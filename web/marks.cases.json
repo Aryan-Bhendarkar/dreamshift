@@ -19,6 +19,23 @@
     ["***\nShipped the fix.", "\nShipped the fix."],
     ["Done.\n* * *\nMore.", "Done.\n\nMore."],
     ["Delete \\*.tmp?", "Delete *.tmp?"],
-    ["```\nrm *.log build/*\n```", "\nrm *.log build/*\n"]
+    ["```\nrm *.log build/*\n```", "\nrm *.log build/*\n"],
+    ["See https://x.io/*/y and https://x.io/*", "See https://x.io/*/y and https://x.io/*"],
+    ["**https://x.io/a** and *www.x.io*", "https://x.io/a and www.x.io"],
+    ["a\r\n* * *\r\nb *c*", "a\n\nb c"],
+    ["Lint src/**/*.ts and src/**/*.js", "Lint src/**/*.ts and src/**/*.js"],
+    ["**/dist and **/build stay", "**/dist and **/build stay"],
+    ["Copy a/*.md to b/*.md", "Copy a/*.md to b/*.md"],
+    ["**Moved** *and*/or **copied to src/**.", "Moved and/or copied to src/."]
+  ],
+  "lines": [
+    ["## Ship **it**?", "Ship it?"],
+    ["## *Title\nmore*", "*Title\nmore*"],
+    ["text *open\n> quote* here", "text *open\nquote* here"],
+    ["> *quoted\n> over two*", "quoted\nover two"],
+    ["> * item *one*", "item one"],
+    ["> a *b\n>\n> c* d", "a *b\n\nc* d"],
+    ["`>=` means *at least*", ">= means at least"],
+    ["## One *two*\r\n> three\rfour", "One two\nthree\nfour"]
   ]
 }

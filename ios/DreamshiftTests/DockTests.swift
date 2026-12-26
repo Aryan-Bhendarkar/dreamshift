@@ -58,6 +58,7 @@ final class DockTests: XCTestCase {
         let cases = try XCTUnwrap(file["noMarks"])
         XCTAssertGreaterThanOrEqual(cases.count, 10)
         for c in cases { XCTAssertEqual(c[0].noMarks, c[1], c[0]) }
+        for c in try XCTUnwrap(file["lines"]) { XCTAssertEqual(c[0].unmarkedLines.joined(separator: "\n"), c[1], c[0]) }
     }
 
     func testSupersededBugOffersCloseOnDirectReplyOrDoneButStayBehindPlainQuestionAnswer() throws {
