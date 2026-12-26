@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, 'release/*']
+    branches: [master, 'release/*', 'fork-checks/**']
   pull_request:
   # GitHub's merge queue runs the core checks on the combined state (trunk + the PRs ahead + this PR) before it merges.
   merge_group:
