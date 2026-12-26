@@ -348,3 +348,10 @@ test('notifyPersonTask: a handover offer follows the account switch, not questio
   await notifyPersonTask('bob', 't1', 'Take over Deploy bot?', 'Ann hands this Bot over to you.');
   assert.deepEqual(pushed, ['https://fcm.googleapis.com/fcm/send/question-off']);
 });
+
+test("a done or error notification keeps a literal *, also with two of them", () => {
+  const body = (pending: "done" | "error", event: object) => message({ title: "t", pending } as Parameters<typeof message>[0], [event] as Parameters<typeof message>[1]).body;
+  assert.equal(body("done", { kind: "done", summary: "Excluded `*.ts` and `dist/*` from the build." }), "Done: Excluded *.ts and dist/* from the build.");
+  assert.equal(body("done", { kind: "done", summary: "Removed *.log\n\nKept build/*" }), "Done: Removed *.log Kept build/*");
+  assert.equal(body("error", { kind: "error", text: "No match for `__init__.py`" }), "Error: No match for __init__.py");
+});

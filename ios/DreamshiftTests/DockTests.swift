@@ -45,6 +45,12 @@ final class DockTests: XCTestCase {
         XCTAssertEqual("Check [draft\nSee [the PR](u)".noMarks, "Check [draft\nSee the PR")
     }
 
+    @MainActor func testFoldedLinesKeepAPairThatWraps() {
+        XCTAssertEqual(FoldedCard.plainLine("***\nShipped the fix."), "Shipped the fix.")
+        XCTAssertEqual(FoldedCard.plainLine("**Delete all the\nbuild files?**"), "Delete all the build files?")
+        XCTAssertEqual(FoldedCard.plainLine("Added `src/**/*.ts` to the build"), "Added src/**/*.ts to the build")
+    }
+
     /// Every case of web/marks.cases.json, the same cases web/headline.test.ts and Android's DockTest run.
     func testNoMarksSharedStarCases() throws {
         let url = try XCTUnwrap(Bundle(for: DockTests.self).url(forResource: "marks.cases", withExtension: "json"))

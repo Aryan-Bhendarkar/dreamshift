@@ -12,6 +12,13 @@
     ["**Fixed `x`** and *`y`*", "Fixed x and y"],
     ["**Ship** `**kwargs` and *args", "Ship **kwargs and *args"],
     ["**完了**しました", "完了しました"],
-    ["* first *now*\n* second *.ts", "first now\nsecond *.ts"]
+    ["* first *now*\n* second *.ts", "first now\nsecond *.ts"],
+    ["**Delete all the\nbuild files?**", "Delete all the\nbuild files?"],
+    ["*a\n\nb*", "*a\n\nb*"],
+    ["- **a\n- b**", "- **a\n- b**"],
+    ["***\nShipped the fix.", "\nShipped the fix."],
+    ["Done.\n* * *\nMore.", "Done.\n\nMore."],
+    ["Delete \\*.tmp?", "Delete *.tmp?"],
+    ["```\nrm *.log build/*\n```", "\nrm *.log build/*\n"]
   ]
 }

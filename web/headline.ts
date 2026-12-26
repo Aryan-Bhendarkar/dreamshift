@@ -5,7 +5,8 @@
 const LINK_OR_CODE = /(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
 
 // A run of `*` is an emphasis mark only as half of a pair, as the chat shows it (CommonMark): it opens before a
-// word and closes after one, so `*.tmp`, `src/**/*.ts` or `5 * 3` keep theirs. A code span is stepped over.
+// word and closes after one, so `*.tmp`, `src/**/*.ts` or `5 * 3` keep theirs. A code span is stepped over, and
+// `\*` is a star that pairs with nothing.
 const SPACE = /\s/;
 const PUNCT = /[\p{P}\p{S}]/u;
 function dropStarPairs(line: string): string {
@@ -14,11 +15,16 @@ function dropStarPairs(line: string): string {
   const open: { at: number; left: number; size: number; closes: boolean }[] = [];
   for (let i = 0; i < c.length; i++) {
     if (c[i] === "`") {
-      const end = c.indexOf("`", i + 1);
-      if (end > i) i = end;
+      let end = i + 1;
+      while (end < c.length && c[end] !== "`" && c[end] !== "\n") end++;
+      if (c[end] === "`") i = end;
       continue;
     }
-    if (c[i] === "\\") { i++; continue; }
+    if (c[i] === "\\") {
+      if (c[i + 1] === "*") gone.add(i);
+      i++;
+      continue;
+    }
     if (c[i] !== "*") continue;
     let end = i;
     while (c[end] === "*") end++;
@@ -44,26 +50,55 @@ function dropStarPairs(line: string): string {
   return c.filter((_, i) => !gone.has(i)).join("");
 }
 
+const FENCE = /^\s*(?:```|~~~)/;
+const RULE = /^\s*(?:\*[ \t]*){3,}$/;
+const ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s/;
+
+// A `*` pair may wrap onto the next line, never into another paragraph or list item, so pairs are looked for block by
+// block. A `* * *` divider is no text, and a fenced code block keeps its stars.
+function dropStars(text: string): string {
+  const blocks: { text: string; code: boolean }[] = [];
+  let fenced = false, open = false;
+  for (const raw of text.split("\n")) {
+    const fence = FENCE.test(raw);
+    if (fence || fenced) {
+      blocks.push({ text: raw, code: true });
+      if (fence) fenced = !fenced;
+      open = false;
+      continue;
+    }
+    const line = RULE.test(raw) ? "" : raw;
+    const rest = line.replace(/^([ \t]*)\*[ \t]+/, "$1");
+    if (open && line.trim() && !ITEM.test(line)) blocks[blocks.length - 1].text += "\n" + rest;
+    else blocks.push({ text: rest, code: false });
+    open = line.trim() !== "";
+  }
+  return blocks.map((b) => (b.code ? b.text : dropStarPairs(b.text))).join("\n");
+}
+
 /** `text` without backticks, `*`/`_` emphasis and `*` list marks, and a link as its text. An underscore inside a name
  *  (`parse_date`, `MAX_RETRIES`) is not a mark, as in Markdown itself, and stays. Inline code keeps every sign it
  *  holds, only its backticks go: `` `__init__.py` `` reads "__init__.py", `` `**kwargs` `` "**kwargs". */
 export function noMarks(text: string): string {
-  return text
+  const bare = text
     .replace(LINK_OR_CODE, "$1$2")
     .split(/(`[^`\n]*`)/)
     .map((part, i) => (i % 2 ? part : part.replace(/(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])/gu, "$1$3")))
-    .join("")
-    .split("\n")
-    .map((line) => dropStarPairs(line.replace(/^(\s*)\*[ \t]+/, "$1")).replace(/`/g, ""))
-    .join("\n");
+    .join("");
+  return dropStars(bare).replace(/`/g, "");
+}
+
+/** The lines of a Markdown text without their marks, heading and quote marks at a line's start included. The text goes
+ *  through `noMarks` whole, so a pair that wraps onto the next line goes too. */
+export function unmarkedLines(md: string): string[] {
+  return noMarks(md.split("\n").map((l) => l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, "")).join("\n")).split("\n");
 }
 
 /** A Markdown text as one plain line, for a folded card: heading and quote marks at a line's start, emphasis and
  *  backticks out (`noMarks`), line breaks as spaces. "## Ship **it**?" reads "Ship it?". */
 export function plainLine(md: string): string {
-  return md
-    .split("\n")
-    .map((l) => noMarks(l.replace(/^\s*(?:>\s*|#{1,6}(?:\s+|$))*/, "")).trim())
+  return unmarkedLines(md)
+    .map((l) => l.trim())
     .filter(Boolean)
     .join(" ");
 }

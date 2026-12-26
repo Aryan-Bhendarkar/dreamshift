@@ -1716,7 +1716,7 @@ struct TaskChat: View {
         if let a = focusedAsk { return a.question ?? tr("Needs you") }
         if let st = d.dockStack { return tr("Decisions") + " · " + (st.title ?? "") + " · " + tr("{n} wait", ["n": Stacks.counts(st.cards ?? []).waiting]) }
         if let p = dockProposal { return tr("Dreamshift suggests") + " · " + (p.question ?? "") }
-        if let d = dockDone { return tr("Done") + " · " + (d.summary ?? "").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "") }
+        if let d = dockDone { return tr("Done") + " · " + FoldedCard.plainLine(d.summary ?? "") }
         return tr("Needs you")
     }
 
@@ -4538,10 +4538,39 @@ extension String {
             at = m.range.location + m.range.length
         }
         out += strip(ns.substring(from: at))
-        return out.components(separatedBy: "\n").map { line in
-            let item = line.replacingOccurrences(of: #"^(\s*)\*[ \t]+"#, with: "$1", options: .regularExpression)
-            return Self.dropStarPairs(item).replacingOccurrences(of: "`", with: "")
-        }.joined(separator: "\n")
+        return Self.dropStars(out).replacingOccurrences(of: "`", with: "")
+    }
+
+    /// The lines of a Markdown text without their marks, heading and quote marks at a line's start included. The text goes
+    /// through `noMarks` whole, so a pair that wraps onto the next line goes too (web/headline.ts `unmarkedLines`).
+    var unmarkedLines: [String] {
+        components(separatedBy: "\n")
+            .map { $0.replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression) }
+            .joined(separator: "\n").noMarks.components(separatedBy: "\n")
+    }
+
+    /// A `*` pair may wrap onto the next line, never into another paragraph or list item, so pairs are looked for block by
+    /// block. A `* * *` divider is no text, and a fenced code block keeps its stars (web/headline.ts `dropStars`).
+    private static func dropStars(_ text: String) -> String {
+        func matches(_ s: String, _ pattern: String) -> Bool { s.range(of: pattern, options: .regularExpression) != nil }
+        var blocks: [(text: String, code: Bool)] = []
+        var fenced = false, open = false
+        for raw in text.components(separatedBy: "\n") {
+            let fence = matches(raw, #"^\s*(?:```|~~~)"#)
+            if fence || fenced {
+                blocks.append((raw, true))
+                if fence { fenced.toggle() }
+                open = false
+                continue
+            }
+            let line = matches(raw, #"^\s*(?:\*[ \t]*){3,}$"#) ? "" : raw
+            let rest = line.replacingOccurrences(of: #"^([ \t]*)\*[ \t]+"#, with: "$1", options: .regularExpression)
+            let blank = line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if open && !blank && !matches(line, #"^\s*(?:[-*+]|\d{1,9}[.)])\s"#) { blocks[blocks.count - 1].text += "\n" + rest }
+            else { blocks.append((rest, false)) }
+            open = !blank
+        }
+        return blocks.map { $0.code ? $0.text : dropStarPairs($0.text) }.joined(separator: "\n")
     }
 
     /// A run of `*` is an emphasis mark only as half of a pair, as in Markdown: it opens before a word and closes after
@@ -4561,11 +4590,17 @@ extension String {
         var i = 0
         while i < c.count {
             if c[i] == "`" {
-                if let end = c[(i + 1)...].firstIndex(of: "`") { i = end }
+                var end = i + 1
+                while end < c.count && c[end] != "`" && c[end] != "\n" { end += 1 }
+                if end < c.count && c[end] == "`" { i = end }
                 i += 1
                 continue
             }
-            if c[i] == "\\" { i += 2; continue }
+            if c[i] == "\\" {
+                if i + 1 < c.count && c[i + 1] == "*" { gone.insert(i) }
+                i += 2
+                continue
+            }
             if c[i] != "*" { i += 1; continue }
             var end = i
             while end < c.count && c[end] == "*" { end += 1 }

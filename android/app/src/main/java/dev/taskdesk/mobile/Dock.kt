@@ -308,12 +308,12 @@ object Cards {
     /** Text without Markdown marks, line by line: `_` only as emphasis, `#`/`>` only where they start a heading or a
      *  quote, so `parse_date`, "#4512" and "a > b" keep theirs (web/headline.ts `noMarks`, as `foldLineText`). */
     fun noMarks(text: String): String =
-        text.lineSequence().joinToString("\n") { unmark(it.replace(LINE_MARK, "")) }
+        unmark(text.lineSequence().joinToString("\n") { it.replace(LINE_MARK, "") })
 
     /** What the folded line of the open card says (web/dock.ts `foldLineText`). */
     fun foldLineText(card: ChatEvent): String {
         // `_` only as emphasis, `#`/`>` only where they start a heading or a quote: `parse_date`, "#4512" and "a > b" stay.
-        fun first(t: String?) = t.orEmpty().lineSequence().map { unmark(it.replace(LINE_MARK, "")).trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        fun first(t: String?) = noMarks(t.orEmpty()).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
         return when {
             card.kind == "done" -> "Done · " + first(card.summary)
             card.kind == "stack" -> "Decisions · " + first(card.title)
@@ -336,7 +336,7 @@ object Cards {
     private val SPACES = Regex("\\s+")
 
     fun foldLine(card: ChatEvent, answer: FoldAnswer? = null): FoldLine {
-        fun first(t: String?) = t.orEmpty().lineSequence().map { unmark(it.replace(LINE_MARK, "")).trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        fun first(t: String?) = noMarks(t.orEmpty()).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
         fun withNote(labels: List<String>, note: String?) = listOf(labels.joinToString(" · "), note.orEmpty().trim().replace(SPACES, " ")).filter { it.isNotEmpty() }.joinToString(" · ")
         if (card.kind == "done") {
             val steps = card.nextSteps.orEmpty()
@@ -388,7 +388,30 @@ object Cards {
             at = m.range.last + 1
         }
         out.append(text.substring(at).replace(EMPHASIS, "$1$3"))
-        return dropStarPairs(out.toString().replace(STAR_ITEM, "$1")).replace("`", "")
+        return dropStars(out.toString()).replace("`", "")
+    }
+
+    /** A `*` pair may wrap onto the next line, never into another paragraph or list item, so pairs are looked for block
+     *  by block. A `* * *` divider is no text, and a fenced code block keeps its stars (web/headline.ts `dropStars`). */
+    private fun dropStars(text: String): String {
+        val blocks = ArrayList<Pair<StringBuilder, Boolean>>()
+        var fenced = false
+        var open = false
+        for (raw in text.split("\n")) {
+            val fence = FENCE.containsMatchIn(raw)
+            if (fence || fenced) {
+                blocks.add(StringBuilder(raw) to true)
+                if (fence) fenced = !fenced
+                open = false
+                continue
+            }
+            val line = if (RULE.matches(raw)) "" else raw
+            val rest = line.replace(STAR_ITEM, "$1")
+            if (open && line.isNotBlank() && !ITEM.containsMatchIn(line)) blocks.last().first.append('\n').append(rest)
+            else blocks.add(StringBuilder(rest) to false)
+            open = line.isNotBlank()
+        }
+        return blocks.joinToString("\n") { (b, code) -> if (code) b.toString() else dropStarPairs(b.toString()) }
     }
 
     private val PUNCT = setOf(
@@ -411,12 +434,16 @@ object Cards {
         while (i < c.size) {
             if (c[i] == '`'.code) {
                 var end = i + 1
-                while (end < c.size && c[end] != '`'.code) end++
-                if (end < c.size) i = end
+                while (end < c.size && c[end] != '`'.code && c[end] != '\n'.code) end++
+                if (end < c.size && c[end] == '`'.code) i = end
                 i++
                 continue
             }
-            if (c[i] == '\\'.code) { i += 2; continue }
+            if (c[i] == '\\'.code) {
+                if (i + 1 < c.size && c[i + 1] == '*'.code) gone.add(i)
+                i += 2
+                continue
+            }
             if (c[i] != '*'.code) { i++; continue }
             var end = i
             while (end < c.size && c[end] == '*'.code) end++
@@ -454,7 +481,10 @@ object Cards {
 
     private val LINK_OR_CODE = Regex("""(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)""")
     private val EMPHASIS = Regex("""(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])""")
-    private val STAR_ITEM = Regex("""^(\s*)\*[ \t]+""")
+    private val STAR_ITEM = Regex("""^([ \t]*)\*[ \t]+""")
+    private val FENCE = Regex("""^\s*(?:```|~~~)""")
+    private val RULE = Regex("""^\s*(?:\*[ \t]*){3,}$""")
+    private val ITEM = Regex("""^\s*(?:[-*+]|\d{1,9}[.)])\s""")
     private val LIST_MARK = Regex("""^\s*(?:>\s*|(?:#{1,6}|[-*+])(?:\s+|$)|-{3,}\s*$)*(?:\d{1,9}[.)]\s+)?""")
     private val LINE_MARK = Regex("""^\s*(?:>\s*|#{1,6}(?:\s+|$))*""")
 

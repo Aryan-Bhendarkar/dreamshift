@@ -353,3 +353,9 @@ test('a bug-report offer card closes when superseded by a direct reply or a done
   const merge = ask('Merge with X?', { proposal: { kind: 'merge' } });
   assert.equal(dockOf([user('a'), merge, user('More work')], true).proposal?.id, merge.id);
 });
+
+test("the folded line: a * pair may wrap onto the next line, a divider is no line", () => {
+  const done = (summary: string) => foldLineText({ kind: "done", summary } as Parameters<typeof foldLineText>[0]);
+  assert.equal(done("***\nShipped the fix."), "Done · Shipped the fix.");
+  assert.equal(done("## **Delete all the\nbuild files**"), "Done · Delete all the");
+});

@@ -1014,8 +1014,7 @@ struct FoldedCard: View {
     /// The question as one plain line (web/headline.ts `plainLine`): heading and quote marks at a line's start,
     /// emphasis and backticks out, line breaks as spaces.
     static func plainLine(_ md: String) -> String {
-        md.split(separator: "\n", omittingEmptySubsequences: false)
-            .map { String($0).replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression).noMarks.trimmingCharacters(in: .whitespaces) }
+        md.unmarkedLines.map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
     }
@@ -1297,8 +1296,7 @@ enum CardFold {
     /// The first line with text, without Markdown marks (web/dock.ts `firstLine`): `#`/`>` only where they start a
     /// heading or a quote.
     static func firstLine(_ t: String) -> String {
-        t.components(separatedBy: "\n").lazy
-            .map { $0.replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression).noMarks.trimmingCharacters(in: .whitespacesAndNewlines) }
+        t.unmarkedLines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty } ?? ""
     }
 }

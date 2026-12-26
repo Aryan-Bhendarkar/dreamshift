@@ -213,6 +213,11 @@ class DockTest {
         assertEquals("Check [draft\nSee the PR", Cards.noMarks("Check [draft\nSee [the PR](u)"))
     }
 
+    @Test fun foldLineKeepsAPairThatWraps() {
+        assertEquals("Done · Shipped the fix.", Cards.foldLineText(ChatEvent("d", kind = "done", summary = "***\nShipped the fix.")))
+        assertEquals("Done · Delete all the", Cards.foldLineText(ChatEvent("d", kind = "done", summary = "## **Delete all the\nbuild files**")))
+    }
+
     /** Every case of web/marks.cases.json, the same cases web/headline.test.ts and the iPhone's DockTests run. */
     @Test fun noMarksSharedStarCases() {
         val file = kotlinx.serialization.json.Json.parseToJsonElement(javaClass.classLoader!!.getResource("marks.cases.json")!!.readText()).jsonObject
